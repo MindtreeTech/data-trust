@@ -1,0 +1,197 @@
+# Application delivery: build, scan and push the four images to ACR, roll out datatrust-backend and datatrust-web,
+# deploy the Databricks Asset Bundle (jobs datatrust-quality-<env>, datatrust-lakehouse-<env>), then smoke-test.
+# Manual: Actions -> Deploy apps -> Run workflow -> pick the branch in "Use workflow from" and the environment.
+# Push to main deploys to dev. Needs the Infra workflow to have applied first (reads Terraform outputs from state).
+name: Deploy apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "web/**"
+      - "quality-engine/**"
+      - "quality-rules/**"
+      - "lakehouse/**"
+      - "databricks/**"
+      - ".github/workflows/deploy-apps.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, test, prod]
+        default: dev
+      deploy_bundle:
+        description: Also deploy the Databricks bundle
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-apps-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  outputs:
+    name: Read infrastructure outputs (${{ inputs.environment || 'dev' }})
+    if: vars.AZURE_CLIENT_ID != '' # skipped until Azure is bootstrapped (infra/README.md)
+    runs-on: ubuntu-latest
+    # Read-only and build jobs use "<env>-ops" (no reviewers); only the deploy job waits for "<env>" approval.
+    environment: ${{ inputs.environment || 'dev' }}-ops
+    outputs:
+      platform: ${{ steps.read.outputs.platform }}
+      acr: ${{ steps.read.outputs.acr }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+          terraform_wrapper: false
+      - id: read
+        working-directory: infra/terraform/platform
+        run: |
+          terraform init -input=false \
+            -backend-config=resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }} \
+            -backend-config=storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }} \
+            -backend-config=container_name=${{ vars.TFSTATE_CONTAINER }} \
+            -backend-config=environments/${ENVIRONMENT}.backend.hcl
+          terraform output -json > out.json
+          # Only non-secret values are exported (all outputs of this stack are non-sensitive).
+          echo "platform=$(jq -c '{acr: .acr_login_server.value, acr_name: .acr_name.value, rg: .resource_groups.value.app,
+            apps: .container_apps.value, portal: .portal_url.value, dbw: .databricks.value.workspace_url,
+            lake_root: .lake.value.lake_root, api_url: .api_url.value, api_audience: .entra.value.api_audience}' out.json)" >> "$GITHUB_OUTPUT"
+          echo "acr=$(jq -r .acr_login_server.value out.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.image }}
+    needs: outputs
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}-ops
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { image: backend, context: backend, file: backend/Dockerfile }
+          - { image: web, context: web, file: web/Dockerfile }
+          - { image: quality-engine, context: ".", file: quality-engine/Dockerfile }
+          # Spark jars carry CVEs no Spark patch fixes (see ci.yml); the lakehouse image is not run in Azure.
+          - { image: lakehouse, context: lakehouse, file: lakehouse/Dockerfile, scan_exit_code: "0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az acr login --name "${{ fromJSON(needs.outputs.outputs.platform).acr_name }}"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          load: true
+          push: false
+          tags: ${{ needs.outputs.outputs.acr }}/datatrust-${{ matrix.image }}:${{ env.IMAGE_TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      - name: Scan (block on fixable critical vulnerabilities)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ needs.outputs.outputs.acr }}/datatrust-${{ matrix.image }}:${{ env.IMAGE_TAG }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: ${{ matrix.scan_exit_code || '1' }}
+      - name: Push
+        run: docker push "${{ needs.outputs.outputs.acr }}/datatrust-${{ matrix.image }}:${IMAGE_TAG}"
+
+  deploy:
+    name: Deploy to ${{ inputs.environment || 'dev' }}
+    needs: [outputs, build]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}
+    timeout-minutes: 60
+    env:
+      P: ${{ needs.outputs.outputs.platform }}
+      ACR: ${{ needs.outputs.outputs.acr }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az extension add --name containerapp --upgrade --only-show-errors
+
+      # The backend runs Flyway migrations on start-up (DT_DB_AUTH=msi as db_owner), so it goes first.
+      - name: Roll out container apps
+        run: |
+          rg=$(jq -r .rg <<< "$P")
+          for role in backend web; do
+            app=$(jq -r --arg r "$role" '.apps[$r]' <<< "$P")
+            echo "Updating $app"
+            az containerapp update -g "$rg" -n "$app" --image "$ACR/datatrust-$role:$IMAGE_TAG" \
+              --revision-suffix "r${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" --output none
+            for i in $(seq 1 40); do
+              state=$(az containerapp revision list -g "$rg" -n "$app" \
+                --query "[?properties.active] | [0].properties.healthState" -o tsv)
+              echo "$app: $state"
+              [ "$state" = "Healthy" ] && break
+              [ "$state" = "Unhealthy" ] && { echo "::error::$app revision is unhealthy"; exit 1; }
+              sleep 15
+            done
+          done
+
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'push' || inputs.deploy_bundle
+        with:
+          python-version: "3.12"
+      - uses: databricks/setup-cli@main
+        if: github.event_name == 'push' || inputs.deploy_bundle
+      - name: Deploy Databricks bundle
+        if: github.event_name == 'push' || inputs.deploy_bundle
+        working-directory: databricks
+        env:
+          DATABRICKS_HOST: ${{ fromJSON(needs.outputs.outputs.platform).dbw }}
+          DATABRICKS_AUTH_TYPE: azure-cli
+        run: |
+          pip install --quiet build wheel
+          vars=(--var="catalog=dt_${ENVIRONMENT}"
+                --var="api_url=$(jq -r .api_url <<< "$P")"
+                --var="api_audience=$(jq -r .api_audience <<< "$P")"
+                --var="lake_root=$(jq -r .lake_root <<< "$P")"
+                --var="key_vault_scope=datatrust-kv")
+          databricks bundle validate -t "$ENVIRONMENT" "${vars[@]}"
+          databricks bundle deploy -t "$ENVIRONMENT" "${vars[@]}"
+
+      - name: Smoke test through Front Door
+        run: |
+          portal=$(jq -r .portal <<< "$P")
+          check() { # <path> <expected codes>
+            for i in $(seq 1 20); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "$portal$1" || true)
+              echo "$1 -> $code"
+              [[ " $2 " == *" $code "* ]] && return 0
+              sleep 30
+            done
+            echo "::error::$portal$1 did not return $2"; return 1
+          }
+          check / "200"
+          # Without a token the API must answer 401 (APIM validate-jwt / Spring Security): proves the whole path.
+          check /api/v1/me "401"
+          echo "### Deployed ${IMAGE_TAG::7} to ${ENVIRONMENT}: $portal" >> "$GITHUB_STEP_SUMMARY"

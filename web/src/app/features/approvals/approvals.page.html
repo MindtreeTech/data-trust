@@ -1,0 +1,55 @@
+<div class="dt-split dt-split--wide-left">
+  <section class="dt-card" aria-labelledby="queue-title">
+    <div class="dt-card__header">
+      <h2 class="dt-card__title" id="queue-title">{{ heading() }}</h2>
+      @if (auth.canDecide()) {
+        <mat-button-toggle-group [value]="mode()" (change)="setMode($event.value)" aria-label="Which requests" hideSingleSelectionIndicator>
+          <mat-button-toggle value="mine">For me</mat-button-toggle>
+          <mat-button-toggle value="all">All</mat-button-toggle>
+        </mat-button-toggle-group>
+      }
+    </div>
+    <div class="dt-card__body dt-table-scroll">
+      @if (approvals.error()) {
+        <dt-state kind="error" [message]="errorText()" (retry)="approvals.reload()" />
+      } @else if (approvals.isLoading() && !approvals.hasValue()) {
+        <dt-state kind="loading" />
+      } @else if (!rows().length) {
+        <dt-state kind="empty" [message]="mode() === 'mine' ? 'Nothing is waiting for your decision.' : 'No requests.'" />
+      } @else {
+        <table class="dt-table dt-approvals">
+          <thead>
+            <tr>
+              <th scope="col">Request</th><th scope="col">Dataset</th><th scope="col">Requested by</th><th scope="col">Age</th><th scope="col">Risk</th>
+              @if (mode() === 'all') {
+                <th scope="col">Status</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (a of rows(); track a.id) {
+              <tr [class.dt-row--selected]="a.id === selectedId()" (click)="select(a)">
+                <td>
+                  <button type="button" class="dt-req-button" (click)="$event.stopPropagation(); select(a)" [attr.aria-current]="a.id === selectedId() ? 'true' : null">
+                    <strong>{{ typeLabel(a) }}</strong>@if (a.type !== 'CERTIFICATION') {: {{ a.summary }}}
+                  </button>
+                </td>
+                <td>{{ a.dataset }}</td>
+                <td>{{ a.requestedBy }}</td>
+                <td>{{ a.age }}</td>
+                <td><dt-pill [status]="a.risk" [tone]="riskTone(a.risk)" /></td>
+                @if (mode() === 'all') {
+                  <td><dt-pill [status]="a.status" /></td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  </section>
+
+  @if (selectedId(); as sid) {
+    <dt-approval-panel [approvalId]="sid" (decided)="approvals.reload()" />
+  }
+</div>

@@ -1,0 +1,154 @@
+@use '@angular/material' as mat;
+
+// ---------------------------------------------------------------- design tokens (mock-ups, design doc section 7)
+:root {
+  --dt-brand: #2b2b6b;          // sidebar, primary buttons
+  --dt-brand-dark: #1f1f52;
+  --dt-brand-soft: #e7e7f5;
+  --dt-accent: #5552d6;         // chart series, dimension bars
+  --dt-bg: #f3f4f8;             // page background
+  --dt-card: #ffffff;
+  --dt-border: #e3e5ec;
+  --dt-text: #1f2333;
+  --dt-text-muted: #5a6072;     // 6:1 on white
+  --dt-good: #1b6b3a;
+  --dt-good-bg: #e2f4e8;
+  --dt-warn: #6b4a00;
+  --dt-warn-bg: #fdf0cc;
+  --dt-bad: #9b1c25;
+  --dt-bad-bg: #fbe3e3;
+  --dt-info: #1d4b8f;
+  --dt-info-bg: #e3edfb;
+  --dt-neutral: #3b4252;
+  --dt-neutral-bg: #e9ebf0;
+  --dt-teal: #0b5f5a;
+  --dt-teal-bg: #dcf3f0;
+  --dt-source: #fdf1d2;         // lineage sources (amber)
+  --dt-source-border: #e0a53a;
+  --dt-radius: 8px;
+}
+
+html {
+  color-scheme: light;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$violet-palette,
+        tertiary: mat.$blue-palette,
+        theme-type: light,
+      ),
+      typography: (
+        plain-family: ('Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif),
+        brand-family: ('Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif),
+      ),
+      density: -2,
+    )
+  );
+  --mat-sys-primary: #2b2b6b;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #e7e7f5;
+  --mat-sys-on-primary-container: #1a1a4a;
+  --mat-sys-surface: #ffffff;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+  color: var(--dt-text);
+  background: var(--dt-bg);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--dt-brand); }
+:focus-visible { outline: 2px solid var(--dt-accent); outline-offset: 2px; }
+
+// ---------------------------------------------------------------- layout helpers
+.dt-card {
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  border-radius: var(--dt-radius);
+  min-width: 0;
+}
+.dt-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 14px 16px 6px;
+}
+.dt-card__title { margin: 0; font-size: 15px; font-weight: 700; }
+.dt-card__body { padding: 6px 16px 14px; }
+.dt-card__footer { padding: 8px 16px 14px; font-size: 12px; color: var(--dt-text-muted); }
+
+.dt-stack { display: flex; flex-direction: column; gap: 14px; }
+.dt-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.dt-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.dt-split--wide-left { grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); }
+.dt-split--side { grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); }
+@media (max-width: 1099.98px) {
+  .dt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dt-split, .dt-split--wide-left { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 799.98px) { .dt-split--side { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 479.98px) { .dt-kpis { grid-template-columns: minmax(0, 1fr); } }
+
+.dt-muted { color: var(--dt-text-muted); }
+.dt-num { font-variant-numeric: tabular-nums; }
+.dt-chart { height: 240px; width: 100%; }
+.dt-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dt-spacer { flex: 1; }
+
+.dt-banner { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 13px; border-radius: 6px; }
+.dt-banner--warn { background: var(--dt-warn-bg); color: var(--dt-warn); }
+.dt-banner--bad { background: var(--dt-bad-bg); color: var(--dt-bad); }
+.dt-banner--info { background: var(--dt-info-bg); color: var(--dt-info); }
+
+.dt-skip-link { position: absolute; left: -999px; top: 8px; z-index: 1000; background: #fff; padding: 8px 12px; border-radius: 4px; }
+.dt-skip-link:focus { left: 8px; }
+
+.dt-visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+// Key/value lists (selected dataset, approval details)
+.dt-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 13px; }
+.dt-kv dt { color: var(--dt-text-muted); }
+.dt-kv dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+// Simple accessible tables
+.dt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dt-table caption { text-align: left; font-weight: 700; padding: 0 0 6px; }
+.dt-table th { text-align: left; font-weight: 600; color: #474d5e; padding: 8px 6px; border-bottom: 1px solid var(--dt-border); }
+.dt-table td { padding: 8px 6px; border-bottom: 1px solid #eef0f4; vertical-align: middle; }
+.dt-table .dt-num { text-align: right; }
+.dt-table tr.dt-row--selected td { background: var(--dt-brand-soft); }
+.dt-table-scroll { overflow-x: auto; }
+
+// AG Grid
+.ag-cell { display: flex; align-items: center; }
+.ag-cell.dt-num, .ag-right-aligned-cell { justify-content: flex-end; }
+.dt-grid { width: 100%; }
+.dt-grid .ag-row { cursor: pointer; }
+@media (pointer: coarse) { .dt-grid .ag-row { min-height: 44px; } }
+
+.dt-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dt-form { display: flex; flex-direction: column; gap: 4px; min-width: min(440px, 80vw); }
+.dt-form mat-form-field { width: 100%; }
+
+.dt-link-button {
+  background: none; border: none; padding: 4px 0; font: inherit; color: var(--dt-brand);
+  cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; min-height: 24px;
+}
+.dt-cell-link { color: var(--dt-brand); text-decoration: none; }
+.dt-cell-link:hover, .dt-cell-link:focus-visible { text-decoration: underline; }
+.dt-chart-data { margin-top: 8px; font-size: 12px; }
+.dt-chart-data summary { cursor: pointer; color: var(--dt-text-muted); padding: 4px 0; }
+.dt-bad-text { color: var(--dt-bad); font-weight: 600; }
+.dt-good-text { color: var(--dt-good); font-weight: 600; }
+
+// Buttons: navy filled primary as in the mock-ups
+.mat-mdc-unelevated-button.mat-primary, .mat-mdc-unelevated-button:not([color]) { --mat-button-filled-container-color: var(--dt-brand); }

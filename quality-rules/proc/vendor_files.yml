@@ -1,0 +1,57 @@
+# bronze.vendor_files: raw vendor master files dropped by suppliers (ADLS landing; local: ESTATE_FILES).
+# CSV files are read as text (bronze is raw), so checks here are on strings.
+dataset: bronze.vendor_files
+description: Vendor master file drops, as received.
+source: { type: file, path: vendor/vendor_files.csv, format: csv }
+owner_review: d.engineer
+hash_columns: [bank_bsb]
+rules:
+  - key: proc.vendor_files.vendor_id_present
+    name: Vendor ID is present
+    dimension: COMPLETENESS
+    severity: MEDIUM
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: vendor_id }
+    tests:
+      valid:   { rows: [ { vendor_id: V1, bank_bsb: '062000' } ] }
+      invalid: { rows: [ { vendor_id: V1, bank_bsb: '062000' }, { vendor_id: null, bank_bsb: '062001' } ] }
+
+  - key: proc.vendor_files.file_row_unique
+    name: File row is unique
+    dimension: UNIQUENESS
+    severity: LOW
+    expectation: expect_compound_columns_to_be_unique
+    kwargs: { column_list: [file_name, row_no] }
+    tests:
+      valid:   { rows: [ { file_name: a.csv, row_no: '1' }, { file_name: a.csv, row_no: '2' } ] }
+      invalid: { rows: [ { file_name: a.csv, row_no: '1' }, { file_name: a.csv, row_no: '1' } ] }
+
+  - key: proc.vendor_files.bank_country_valid
+    name: Bank country is supported
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: bank_country, value_set: [AU, NZ, SG, GB] }
+    tests:
+      valid:   { rows: [ { bank_country: AU } ] }
+      invalid: { rows: [ { bank_country: AU }, { bank_country: ZZ } ] }
+
+  - key: proc.vendor_files.bsb_six_digits
+    name: BSB has six characters
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_value_lengths_to_be_between
+    kwargs: { column: bank_bsb, min_value: 6, max_value: 6 }
+    tests:
+      valid:   { rows: [ { bank_bsb: '062000' } ] }
+      invalid: { rows: [ { bank_bsb: '062000' }, { bank_bsb: '62000' } ] }
+
+  - key: proc.vendor_files.has_rows
+    name: Files contain rows
+    dimension: COMPLETENESS
+    severity: LOW
+    expectation: expect_table_row_count_to_be_between
+    kwargs: { min_value: 100 }
+    tests:
+      valid:   { rows: [ { file_name: a.csv } ], repeat: 100 }
+      invalid: { rows: [ { file_name: a.csv } ], repeat: 99 }

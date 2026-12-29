@@ -1,0 +1,146 @@
+@if (dataset.error()) {
+  <div class="dt-card"><dt-state kind="error" [message]="errorText(dataset)" (retry)="dataset.reload()" /></div>
+} @else if (!d()) {
+  <div class="dt-card"><dt-state kind="loading" /></div>
+} @else {
+  @let ds = d()!;
+  <div class="dt-ds-head">
+    <h2>{{ ds.name }}</h2>
+    <dt-pill [status]="ds.certification" />
+    <dt-score [score]="ds.qualityScore" />
+    <span class="dt-spacer"></span>
+    <div class="dt-toolbar">
+      <button mat-flat-button type="button" (click)="requestAccess()">Request access</button>
+      <button mat-stroked-button type="button" (click)="reportIssue()">Report issue</button>
+      @if (ds.certification !== 'CERTIFIED') {
+        <button mat-stroked-button type="button" (click)="requestCertification()">Request certification</button>
+      }
+      <a mat-stroked-button [routerLink]="['/lineage', ds.qualifiedName]">View lineage</a>
+    </div>
+  </div>
+  <p class="dt-ds-desc">{{ ds.description }}</p>
+
+  <div class="dt-stack">
+    <div class="dt-split">
+      <section class="dt-card" aria-labelledby="about-title">
+        <div class="dt-card__header"><h3 class="dt-card__title" id="about-title">About</h3></div>
+        <div class="dt-card__body">
+          <dl class="dt-kv">
+            <dt>Qualified name</dt><dd>{{ ds.qualifiedName }}</dd>
+            <dt>Domain</dt><dd>{{ ds.domainName }}</dd>
+            <dt>Owner</dt><dd>{{ ds.owner }}</dd>
+            <dt>Steward</dt><dd>{{ ds.steward }}</dd>
+            <dt>Source</dt><dd>{{ ds.source }} · {{ ds.layer }}</dd>
+            <dt>Classification</dt><dd>{{ ds.classification | dtHumanise }}</dd>
+            <dt>Row count</dt><dd class="dt-num">{{ ds.rowCount | dtNumber: 'compact' }}</dd>
+            <dt>Sensitive fields</dt><dd>{{ ds.sensitiveFields.length ? ds.sensitiveFields.join(', ') : 'None' }}</dd>
+            <dt>Certified</dt>
+            <dd>
+              @if (ds.certifiedAt) {
+                {{ ds.certifiedAt | dtDate: true }}, expires {{ ds.certificationExpiresAt | dtDate: true }}
+              } @else {
+                Not certified
+              }
+            </dd>
+            <dt>Active rules</dt><dd class="dt-num">{{ ds.activeRules }}</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section class="dt-card" aria-labelledby="fresh-title">
+        <div class="dt-card__header"><h3 class="dt-card__title" id="fresh-title">Freshness and quality</h3></div>
+        <div class="dt-card__body">
+          <dl class="dt-kv">
+            <dt>Last load</dt><dd>{{ ds.lastLoadAt | dtRelative }}</dd>
+            <dt>Freshness</dt>
+            <dd [class.dt-fresh--late]="isLate()">{{ freshness() }}{{ isLate() ? ' (late)' : '' }}</dd>
+            <dt>Freshness SLA</dt><dd>{{ ds.freshnessSlaHours != null ? ds.freshnessSlaHours + ' h' : '—' }}</dd>
+            <dt>Score today</dt><dd><dt-score [score]="q()?.score ?? ds.qualityScore" /></dd>
+            <dt>30-day score</dt><dd><dt-score [score]="q()?.score30d" /></dd>
+          </dl>
+          @if (ds.terms.length) {
+            <h4>Glossary terms</h4>
+            <ul class="dt-terms">
+              @for (t of ds.terms; track t.id) {
+                <li><strong>{{ t.term }}</strong>: {{ t.definition }}</li>
+              }
+            </ul>
+          }
+        </div>
+      </section>
+    </div>
+
+    <div class="dt-split">
+      <section class="dt-card" aria-labelledby="trend-title">
+        <div class="dt-card__header"><h3 class="dt-card__title" id="trend-title">Quality trend, 90 days</h3></div>
+        <div class="dt-card__body">
+          @if (quality.error()) {
+            <dt-state kind="error" [message]="errorText(quality)" (retry)="quality.reload()" />
+          } @else {
+            <dt-score-trend [points]="q()?.trend ?? []" />
+          }
+        </div>
+      </section>
+      <section class="dt-card" aria-labelledby="dim-title">
+        <div class="dt-card__header"><h3 class="dt-card__title" id="dim-title">Score by dimension</h3></div>
+        <div class="dt-card__body"><dt-dimension-bars [dimensions]="q()?.dimensions ?? []" /></div>
+      </section>
+    </div>
+
+    <section class="dt-card" aria-labelledby="rules-title">
+      <div class="dt-card__header"><h3 class="dt-card__title" id="rules-title">Rules</h3></div>
+      <div class="dt-card__body dt-table-scroll">
+        <table class="dt-table">
+          <thead>
+            <tr>
+              <th scope="col">Rule</th><th scope="col">Dimension</th><th scope="col">Severity</th>
+              <th scope="col">Last result</th><th scope="col">Last run</th><th scope="col">Version</th><th scope="col">Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of q()?.rules ?? []; track r.id) {
+              <tr>
+                <td>{{ r.name }}@if (r.blocksPublication) {<span class="dt-muted"> · blocks publication</span>}<br /><span class="dt-muted">{{ r.ruleKey }}</span></td>
+                <td>{{ r.dimension | dtHumanise }}</td>
+                <td><dt-pill [status]="r.severity" /></td>
+                <td>@if (r.lastStatus) {<dt-pill [status]="r.lastStatus" />} @else {<span class="dt-muted">Not run</span>}</td>
+                <td>{{ r.lastRunAt | dtRelative }}</td>
+                <td class="dt-num">v{{ r.version }}</td>
+                <td><code>{{ r.gitPath }}</code>@if (r.gitCommit) {<span class="dt-muted"> @ {{ r.gitCommit.slice(0, 7) }}</span>}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="dt-muted">No active rules.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="dt-card" aria-labelledby="schema-title">
+      <div class="dt-card__header"><h3 class="dt-card__title" id="schema-title">Schema ({{ ds.columns.length }} columns)</h3></div>
+      <div class="dt-card__body dt-table-scroll">
+        <table class="dt-table">
+          <thead>
+            <tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Classification</th></tr>
+          </thead>
+          <tbody>
+            @for (c of ds.columns; track c.name) {
+              <tr>
+                <td><code>{{ c.name }}</code></td>
+                <td>{{ c.dataType }}</td>
+                <td>{{ c.description }}</td>
+                <td>
+                  {{ c.classification | dtHumanise }}
+                  @if (c.personal) {
+                    <dt-pill class="dt-personal" label="Personal data" tone="warn" />
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <p class="dt-card__footer">Personal data classifications are shown; personal data values are never shown.</p>
+      </div>
+    </section>
+  </div>
+}

@@ -1,0 +1,36 @@
+# report.spend_monthly: the Power BI "Spend report" model (Finance Analytics).
+dataset: report.spend_monthly
+description: Monthly spend by company and cost centre, used by the Spend report.
+source: { type: sql, database: estate, table: fin.spend_monthly }
+owner_review: f.owner
+rules:
+  - key: fin.spend_monthly.total_matches_fact
+    name: Report total matches vendor spend
+    dimension: ACCURACY
+    severity: CRITICAL
+    blocks_publication: false
+    expectation: reconcile_sum
+    kwargs: { column: amount, reference_table: fin.fact_vendor_spend, reference_column: amount, tolerance_pct: 0.01 }
+    tests:
+      valid:   { rows: [ { amount: 500.0 }, { amount: 500.0 } ], reference: [ { amount: 1000.0 } ] }
+      invalid: { rows: [ { amount: 500.0 } ], reference: [ { amount: 1000.0 } ] }
+
+  - key: fin.spend_monthly.has_rows
+    name: Report has rows
+    dimension: COMPLETENESS
+    severity: MEDIUM
+    expectation: expect_table_row_count_to_be_between
+    kwargs: { min_value: 1, max_value: 1000000 }
+    tests:
+      valid:   { rows: [ { amount: 1.0 } ] }
+      invalid: { rows: [] }
+
+  - key: fin.spend_monthly.refreshed_daily
+    name: Refreshed within 24 hours
+    dimension: TIMELINESS
+    severity: LOW
+    expectation: freshness_within_hours
+    kwargs: { column: loaded_at, max_hours: 24 }
+    tests:
+      valid:   { rows: [ { loaded_at: now-9h } ] }
+      invalid: { rows: [ { loaded_at: now-30h } ] }

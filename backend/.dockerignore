@@ -1,0 +1,11 @@
+target/
+.idea/
+.vscode/
+*.iml
+*.log
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+README.md
+db-init/

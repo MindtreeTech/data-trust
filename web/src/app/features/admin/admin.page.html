@@ -1,0 +1,100 @@
+@if (auth.isAdmin()) {
+  <div class="dt-toolbar dt-admin-actions" role="toolbar" aria-label="Admin jobs">
+    <button mat-stroked-button type="button" [disabled]="busy()" (click)="run('/admin/certification/expire', 'Certification expiry')">Run certification expiry</button>
+    <button mat-stroked-button type="button" [disabled]="busy()" (click)="run('/admin/search/reindex', 'Search reindex')">Reindex search</button>
+    <button mat-stroked-button type="button" [disabled]="busy()" (click)="run('/admin/catalog/sync', 'Catalogue sync')">Sync catalogue</button>
+  </div>
+}
+
+<section class="dt-card">
+  <mat-tab-group mat-stretch-tabs="false" animationDuration="0ms">
+    <mat-tab label="Integration messages">
+      <div class="dt-tab dt-card__body">
+        <mat-button-toggle-group [value]="channel()" (change)="setChannel($event.value)" aria-label="Channel" hideSingleSelectionIndicator>
+          <mat-button-toggle value="">All</mat-button-toggle>
+          <mat-button-toggle value="SERVICENOW">ServiceNow</mat-button-toggle>
+          <mat-button-toggle value="TEAMS">Teams</mat-button-toggle>
+        </mat-button-toggle-group>
+        @if (messages.error()) {
+          <dt-state kind="error" [message]="err(messages.error())" (retry)="messages.reload()" />
+        } @else if (!msgs()) {
+          <dt-state kind="loading" />
+        } @else {
+          <div class="dt-table-scroll">
+            <table class="dt-table">
+              <thead><tr><th scope="col">Time</th><th scope="col">Channel</th><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Reference</th></tr></thead>
+              <tbody>
+                @for (m of msgs()!.items; track m.id) {
+                  <tr>
+                    <td>{{ m.createdAt | dtDateTime }}</td>
+                    <td>{{ m.channel === 'SERVICENOW' ? 'ServiceNow' : 'Teams' }}</td>
+                    <td>{{ m.subject }}</td>
+                    <td><dt-pill [status]="m.status" /></td>
+                    <td>{{ m.externalRef ?? '—' }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="dt-muted">No messages.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <mat-paginator [length]="msgs()!.total" [pageIndex]="msgPage()" [pageSize]="25" [hidePageSize]="true" (page)="page('msg', $event)" aria-label="Message pages" />
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Events">
+      <div class="dt-tab dt-card__body">
+        @if (events.error()) {
+          <dt-state kind="error" [message]="err(events.error())" (retry)="events.reload()" />
+        } @else if (!evts()) {
+          <dt-state kind="loading" />
+        } @else {
+          <div class="dt-table-scroll">
+            <table class="dt-table">
+              <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Subject</th><th scope="col">Status</th></tr></thead>
+              <tbody>
+                @for (e of evts()!.items; track e.id) {
+                  <tr><td>{{ e.createdAt | dtDateTime }}</td><td><code>{{ e.type }}</code></td><td>{{ e.subject }}</td><td><dt-pill [status]="e.status" /></td></tr>
+                } @empty {
+                  <tr><td colspan="4" class="dt-muted">No events.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <mat-paginator [length]="evts()!.total" [pageIndex]="evtPage()" [pageSize]="25" [hidePageSize]="true" (page)="page('evt', $event)" aria-label="Event pages" />
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Audit log">
+      <div class="dt-tab dt-card__body">
+        @if (audit.error()) {
+          <dt-state kind="error" [message]="err(audit.error())" (retry)="audit.reload()" />
+        } @else if (!logs()) {
+          <dt-state kind="loading" />
+        } @else {
+          <div class="dt-table-scroll">
+            <table class="dt-table">
+              <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Entity</th><th scope="col">Detail</th></tr></thead>
+              <tbody>
+                @for (l of logs()!.items; track $index) {
+                  <tr>
+                    <td>{{ l.at | dtDateTime }}</td>
+                    <td>{{ l.actor }}</td>
+                    <td>{{ l.action | dtHumanise }}</td>
+                    <td>{{ l.entity }} {{ l.entityId }}</td>
+                    <td><code>{{ l.detailJson ?? '' }}</code></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="dt-muted">No audit entries.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <mat-paginator [length]="logs()!.total" [pageIndex]="auditPage()" [pageSize]="25" [hidePageSize]="true" (page)="page('audit', $event)" aria-label="Audit pages" />
+        }
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</section>

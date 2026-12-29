@@ -1,0 +1,36 @@
+# gold.dim_cost_centre: cost centre hierarchy from SAP (Finance Data).
+dataset: gold.dim_cost_centre
+description: Cost centres and their business units.
+source: { type: sql, database: estate, table: fin.dim_cost_centre }
+owner_review: f.owner
+rules:
+  - key: fin.cost_centre.code_unique
+    name: Cost centre code is unique
+    dimension: UNIQUENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: cost_centre_code }
+    tests:
+      valid:   { rows: [ { cost_centre_code: CC1001 }, { cost_centre_code: CC1002 } ] }
+      invalid: { rows: [ { cost_centre_code: CC1001 }, { cost_centre_code: CC1001 } ] }
+
+  - key: fin.cost_centre.name_filled
+    name: Cost centre name is filled
+    dimension: COMPLETENESS
+    severity: LOW
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: cost_centre_name }
+    tests:
+      valid:   { rows: [ { cost_centre_name: Finance unit 1 } ] }
+      invalid: { rows: [ { cost_centre_name: Finance unit 1 }, { cost_centre_name: null } ] }
+
+  - key: fin.cost_centre.code_format
+    name: Cost centre code format is CCnnnn
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_match_regex
+    kwargs: { column: cost_centre_code, regex: '^CC[0-9]{4}$' }
+    tests:
+      valid:   { rows: [ { cost_centre_code: CC1001 } ] }
+      invalid: { rows: [ { cost_centre_code: CC1001 }, { cost_centre_code: X-77 } ] }

@@ -1,0 +1,79 @@
+# gold.fact_vendor_spend: spend by invoice line (Finance Data). Reviewed by the Finance data owner.
+dataset: gold.fact_vendor_spend
+description: Spend by invoice line, built from SAP invoices and the vendor master.
+source: { type: sql, database: estate, table: fin.fact_vendor_spend }
+owner_review: f.owner
+rules:
+  - key: fin.vendor_spend.invoice_id_not_null
+    name: Invoice ID is filled
+    dimension: COMPLETENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: invoice_id }
+    tests:
+      valid:   { rows: [ { invoice_id: INV-1 }, { invoice_id: INV-2 } ] }
+      invalid: { rows: [ { invoice_id: INV-1 }, { invoice_id: null } ] }
+
+  - key: fin.vendor_spend.total_matches_ledger
+    name: Total matches SAP ledger
+    description: Sum of spend must reconcile to the SAP general ledger (system of record) within 0.1%.
+    dimension: ACCURACY
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: reconcile_sum
+    kwargs: { column: amount, reference_table: fin.sap_ledger_totals, reference_column: amount, tolerance_pct: 0.1 }
+    tests:
+      valid:   { rows: [ { amount: 600.00 }, { amount: 400.00 } ], reference: [ { amount: 1000.50 } ] }
+      invalid: { rows: [ { amount: 600.00 }, { amount: 400.00 } ], reference: [ { amount: 1003.41 } ] }
+
+  - key: fin.vendor_spend.tax_matches_invoice_lines
+    name: Tax total matches SAP invoice lines
+    dimension: ACCURACY
+    severity: MEDIUM
+    expectation: reconcile_sum
+    kwargs: { column: tax_amount, reference_table: fin.sap_invoice_line, reference_column: tax_amount, tolerance_pct: 0.01 }
+    tests:
+      valid:   { rows: [ { tax_amount: 10.0 }, { tax_amount: 5.0 } ], reference: [ { tax_amount: 15.0 } ] }
+      invalid: { rows: [ { tax_amount: 10.0 } ], reference: [ { tax_amount: 15.0 } ] }
+
+  - key: fin.vendor_spend.invoice_line_unique
+    name: Invoice line is unique
+    dimension: UNIQUENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: invoice_line_id }
+    tests:
+      valid:   { rows: [ { invoice_line_id: 1 }, { invoice_line_id: 2 } ] }
+      invalid: { rows: [ { invoice_line_id: 1 }, { invoice_line_id: 1 } ] }
+
+  - key: fin.vendor_spend.amount_in_range
+    name: Amount is positive and plausible
+    dimension: VALIDITY
+    severity: MEDIUM
+    expectation: expect_column_values_to_be_between
+    kwargs: { column: amount, min_value: 0.01, max_value: 1000000 }
+    tests:
+      valid:   { rows: [ { amount: 10.5 }, { amount: 999.99 } ] }
+      invalid: { rows: [ { amount: 10.5 }, { amount: -4.0 } ] }
+
+  - key: fin.vendor_spend.loaded_within_2h
+    name: Loaded within 2 hours
+    dimension: TIMELINESS
+    severity: MEDIUM
+    expectation: freshness_within_hours
+    kwargs: { column: loaded_at, max_hours: 2 }
+    tests:
+      valid:   { rows: [ { loaded_at: now-45m } ] }
+      invalid: { rows: [ { loaded_at: now-2h30m } ] }
+
+  - key: fin.vendor_spend.rows_match_sap
+    name: Row count matches SAP invoice lines
+    dimension: COMPLETENESS
+    severity: MEDIUM
+    expectation: row_count_matches_source
+    kwargs: { source_table: fin.sap_invoice_line, tolerance_pct: 0 }
+    tests:
+      valid:   { rows: [ { id: 1 }, { id: 2 } ], reference: [ { id: 1 }, { id: 2 } ] }
+      invalid: { rows: [ { id: 1 } ], reference: [ { id: 1 }, { id: 2 } ] }

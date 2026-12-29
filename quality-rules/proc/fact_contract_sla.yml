@@ -1,0 +1,56 @@
+# gold.fact_contract_sla: monthly supplier SLA performance (Procurement).
+dataset: gold.fact_contract_sla
+description: Supplier SLA results per contract and month.
+source: { type: sql, database: estate, table: proc.fact_contract_sla }
+owner_review: p.owner
+rules:
+  - key: proc.contract_sla.rows_match_register
+    name: Every registered contract month is present
+    dimension: COMPLETENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: row_count_matches_source
+    kwargs: { source_table: proc.contract_register, tolerance_pct: 0 }
+    tests:
+      valid:   { rows: [ { id: 1 }, { id: 2 } ], reference: [ { id: 1 }, { id: 2 } ] }
+      invalid: { rows: [ { id: 1 }, { id: 2 }, { id: 3 } ], reference: [ { id: 1 }, { id: 2 } ] }
+
+  - key: proc.contract_sla.sla_pct_range
+    name: SLA met percentage is between 0 and 100
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_be_between
+    kwargs: { column: sla_met_pct, min_value: 0, max_value: 100 }
+    tests:
+      valid:   { rows: [ { sla_met_pct: 99.5 }, { sla_met_pct: 0 } ] }
+      invalid: { rows: [ { sla_met_pct: 99.5 }, { sla_met_pct: 104.5 } ] }
+
+  - key: proc.contract_sla.end_after_start
+    name: Contract ends after it starts
+    dimension: VALIDITY
+    severity: MEDIUM
+    expectation: expect_column_pair_values_a_to_be_greater_than_b
+    kwargs: { column_A: end_date, column_B: start_date }
+    tests:
+      valid:   { rows: [ { start_date: '2026-01-01', end_date: '2026-12-31' } ] }
+      invalid: { rows: [ { start_date: '2026-01-01', end_date: '2025-12-31' } ] }
+
+  - key: proc.contract_sla.contract_month_unique
+    name: One row per contract and month
+    dimension: UNIQUENESS
+    severity: MEDIUM
+    expectation: expect_compound_columns_to_be_unique
+    kwargs: { column_list: [contract_id, period_month] }
+    tests:
+      valid:   { rows: [ { contract_id: CT-1, period_month: '202601' }, { contract_id: CT-1, period_month: '202602' } ] }
+      invalid: { rows: [ { contract_id: CT-1, period_month: '202601' }, { contract_id: CT-1, period_month: '202601' } ] }
+
+  - key: proc.contract_sla.loaded_within_24h
+    name: Loaded within 1 day
+    dimension: TIMELINESS
+    severity: LOW
+    expectation: freshness_within_hours
+    kwargs: { column: loaded_at, max_hours: 24 }
+    tests:
+      valid:   { rows: [ { loaded_at: now-18h } ] }
+      invalid: { rows: [ { loaded_at: now-2d } ] }

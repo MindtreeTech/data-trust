@@ -1,0 +1,53 @@
+<div class="dt-toolbar dt-issues-toolbar" role="toolbar" aria-label="Issue views">
+  <button mat-flat-button type="button" (click)="newIssue()">New issue</button>
+  <button mat-stroked-button type="button" [class.dt-view--on]="currentView() === 'open'" [attr.aria-pressed]="currentView() === 'open'" (click)="setView('open')">
+    Open{{ counts() ? ' (' + counts()!.open + ')' : '' }}
+  </button>
+  <button mat-stroked-button type="button" [class.dt-view--on]="currentView() === 'mine'" [attr.aria-pressed]="currentView() === 'mine'" (click)="setView('mine')">
+    My issues{{ counts() ? ' (' + counts()!.mine + ')' : '' }}
+  </button>
+  <button mat-stroked-button type="button" [class.dt-view--on]="currentView() === 'pastSla'" [attr.aria-pressed]="currentView() === 'pastSla'" (click)="setView('pastSla')">
+    Past SLA{{ counts() ? ' (' + counts()!.pastSla + ')' : '' }}
+  </button>
+  <button mat-stroked-button type="button" [class.dt-view--on]="currentView() === 'all'" [attr.aria-pressed]="currentView() === 'all'" (click)="setView('all')">All</button>
+  <button mat-stroked-button type="button" [matMenuTriggerFor]="domainMenu">Domain: {{ domainLabel() }}</button>
+  <mat-menu #domainMenu="matMenu">
+    <button mat-menu-item type="button" (click)="setDomain(null)">All</button>
+    @for (d of domains.value(); track d.code) {
+      <button mat-menu-item type="button" (click)="setDomain(d.code)">{{ d.name }}</button>
+    }
+  </mat-menu>
+</div>
+
+<div [class]="id() ? 'dt-split dt-split--wide-left' : ''">
+  <section class="dt-card" aria-label="Issues">
+    <div class="dt-card__body">
+      @if (issues.error()) {
+        <dt-state kind="error" [message]="errorText()" (retry)="issues.reload()" />
+      } @else if (issues.isLoading() && !issues.hasValue()) {
+        <dt-state kind="loading" />
+      } @else if (!rows().length) {
+        <dt-state kind="empty" message="No issues in this view." />
+      } @else {
+        <ag-grid-angular
+          class="dt-grid"
+          [theme]="theme"
+          [rowData]="rows()"
+          [columnDefs]="columns"
+          [defaultColDef]="defaultColDef"
+          [gridOptions]="gridOptions"
+          [getRowId]="rowId"
+          (rowClicked)="select($event)"
+          (cellKeyDown)="keySelect($event)"
+        />
+        @if (total() > rows().length) {
+          <mat-paginator [length]="total()" [pageIndex]="pageIndex()" [pageSize]="25" [hidePageSize]="true" (page)="onPage($event)" aria-label="Issue pages" />
+        }
+      }
+    </div>
+  </section>
+
+  @if (id(); as issueId) {
+    <dt-issue-panel [issueId]="issueId" (closed)="closePanel()" (changed)="refresh()" />
+  }
+</div>

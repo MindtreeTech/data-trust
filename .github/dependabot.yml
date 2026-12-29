@@ -1,0 +1,68 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+    ignore:
+      # Trivy is pinned by commit SHA (tags can be moved); bump it deliberately after reviewing the release.
+      - dependency-name: aquasecurity/trivy-action
+
+  - package-ecosystem: terraform
+    directories: [/infra/terraform/bootstrap, /infra/terraform/platform, /infra/terraform/databricks]
+    schedule: { interval: weekly }
+    ignore:
+      # The contract pins azurerm 4.x; a 5.x move is a planned migration (renamed/removed arguments).
+      - dependency-name: hashicorp/azurerm
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: maven
+    directory: /backend
+    schedule: { interval: weekly }
+    groups:
+      spring: { patterns: ["org.springframework*", "io.spring*"] }
+      testcontainers: { patterns: ["org.testcontainers*"] }
+    ignore:
+      # Spring Boot majors change configuration and security defaults; upgrade them deliberately.
+      - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    groups:
+      angular: { patterns: ["@angular/*", "@angular-devkit/*", "@angular-eslint/*"] }
+      msal: { patterns: ["@azure/msal-*"] }
+    ignore:
+      # TypeScript majors follow the Angular support matrix; upgrade them with the framework.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Types track the Node runtime in the web Dockerfile (24); upgrade deliberately.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: pip
+    directories: [/quality-engine, /lakehouse]
+    schedule: { interval: weekly }
+    ignore:
+      # Spark and Delta must match the Databricks Runtime the bundle jobs use; move them together with the runtime.
+      - dependency-name: pyspark
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: delta-spark
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Great Expectations majors change the expectation API used by the rules.
+      - dependency-name: great-expectations
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directories: [/backend, /web, /quality-engine, /lakehouse]
+    schedule: { interval: weekly }
+    ignore:
+      # Runtime majors (JDK 25 for the backend, Node LTS for the web build, Python 3.12) move deliberately.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

@@ -1,0 +1,58 @@
+# gold.dim_customer: customer master (Customer domain). Names, emails and phones are personal data:
+# they are never shown in failure samples.
+dataset: gold.dim_customer
+description: Conformed customer master.
+source: { type: sql, database: estate, table: cust.dim_customer }
+owner_review: s.steward
+mask_columns: [customer_name, email, phone]
+rules:
+  - key: cust.customer.customer_id_unique
+    name: Customer ID is unique
+    dimension: UNIQUENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: customer_id }
+    tests:
+      valid:   { rows: [ { customer_id: C1 }, { customer_id: C2 } ] }
+      invalid: { rows: [ { customer_id: C1 }, { customer_id: C1 } ] }
+
+  - key: cust.customer.email_valid
+    name: Email address is well formed
+    dimension: VALIDITY
+    severity: MEDIUM
+    expectation: expect_column_values_to_match_regex
+    kwargs: { column: email, regex: '^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$' }
+    tests:
+      valid:   { rows: [ { customer_id: C1, email: a@example.com } ] }
+      invalid: { rows: [ { customer_id: C1, email: a@example.com }, { customer_id: C2, email: a.example.com } ] }
+
+  - key: cust.customer.email_filled
+    name: Email address is filled
+    dimension: COMPLETENESS
+    severity: MEDIUM
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: email }
+    tests:
+      valid:   { rows: [ { email: a@example.com } ] }
+      invalid: { rows: [ { email: null } ] }
+
+  - key: cust.customer.state_valid
+    name: State code is Australian
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: state_code, value_set: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+    tests:
+      valid:   { rows: [ { state_code: NSW } ] }
+      invalid: { rows: [ { state_code: NSW }, { state_code: XYZ } ] }
+
+  - key: cust.customer.loaded_within_6h
+    name: Loaded within 6 hours
+    dimension: TIMELINESS
+    severity: MEDIUM
+    expectation: freshness_within_hours
+    kwargs: { column: loaded_at, max_hours: 6 }
+    tests:
+      valid:   { rows: [ { loaded_at: now-4h } ] }
+      invalid: { rows: [ { loaded_at: now-8h } ] }

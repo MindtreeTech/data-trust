@@ -1,0 +1,64 @@
+<div class="dt-split dt-split--side">
+  <aside class="dt-card dt-filters" aria-labelledby="filters-title">
+    <h2 class="dt-filters__title" id="filters-title">
+      Filters
+      @if (anyFilter()) {
+        <button type="button" class="dt-link-button" (click)="clearFilters()">Clear</button>
+      }
+    </h2>
+    <dt-facet-list heading="Domain" facetKey="domain" [values]="facets().domain" [selected]="domain() ?? null" (toggle)="setFacet('domain', $event)" />
+    <dt-facet-list heading="Certification" facetKey="certification" [values]="facets().certification" [selected]="certification() ?? null" [toned]="true" (toggle)="setFacet('certification', $event)" />
+    <dt-facet-list heading="Source" facetKey="source" [values]="facets().source" [selected]="source() ?? null" (toggle)="setFacet('source', $event)" />
+  </aside>
+
+  <section class="dt-card" aria-labelledby="results-title">
+    <form class="dt-search" role="search" (submit)="$event.preventDefault(); search()">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Search datasets, columns, owners and glossary terms</mat-label>
+        <input matInput name="q" [ngModel]="searchText()" (ngModelChange)="searchText.set($event)" autocomplete="off" />
+      </mat-form-field>
+      <button mat-flat-button type="submit"><dt-icon name="search" [size]="18" /> Search</button>
+    </form>
+
+    <div class="dt-card__header">
+      <h2 class="dt-card__title" id="results-title" aria-live="polite">{{ heading() }}</h2>
+    </div>
+
+    @if (terms().length || owners().length) {
+      <div class="dt-matches">
+        @for (t of terms(); track t.id) {
+          <span><dfn>{{ t.term }}</dfn>: <span class="dt-muted">{{ t.definition }}</span></span>
+        }
+        @for (o of owners(); track o.id) {
+          <span>Owner: <strong>{{ o.name }}</strong> <span class="dt-muted">({{ o.team }})</span></span>
+        }
+      </div>
+    }
+
+    <div class="dt-card__body">
+      @if (result.error()) {
+        <dt-state kind="error" [message]="errorText()" (retry)="result.reload()" />
+      } @else if (result.isLoading() && !result.hasValue()) {
+        <dt-state kind="loading" />
+      } @else if (!rows().length) {
+        <dt-state kind="empty" message="No datasets match. Try other words or clear the filters." />
+      } @else {
+        <ag-grid-angular
+          class="dt-grid"
+          [theme]="theme"
+          [rowData]="rows()"
+          [columnDefs]="columns"
+          [defaultColDef]="defaultColDef"
+          [gridOptions]="gridOptions"
+          [getRowId]="rowId"
+          (rowClicked)="open($event)"
+          (cellKeyDown)="keyOpen($event)"
+        />
+        <p class="dt-muted dt-grid-hint">Select a row (or press Enter on it) to open the dataset.</p>
+        @if (total() > rows().length) {
+          <mat-paginator [length]="total()" [pageIndex]="pageIndex()" [pageSize]="25" [hidePageSize]="true" (page)="onPage($event)" aria-label="Result pages" />
+        }
+      }
+    </div>
+  </section>
+</div>

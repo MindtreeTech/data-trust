@@ -1,0 +1,103 @@
+spring:
+  application:
+    name: datatrust-backend
+  threads:
+    virtual:
+      enabled: true
+  main:
+    banner-mode: off
+  flyway:
+    locations: classpath:db/migration
+    schemas: dt,audit
+    default-schema: dt
+    create-schemas: true
+    baseline-on-migrate: false
+    # Seed migrations (db/seed) exist only in dev; do not fail validation where they are absent.
+    ignore-migration-patterns: "*:missing"
+  mvc:
+    problemdetails:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8080
+  shutdown: graceful
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+  packages-to-scan: com.datatrust
+
+dt:
+  business-tz: ${BUSINESS_TZ:Australia/Sydney}
+  db:
+    url: ${DT_DB_URL:}
+    host: ${DT_DB_HOST:localhost}
+    port: ${DT_DB_PORT:1433}
+    name: ${DT_DB_NAME:DataTrust}
+    user: ${DT_DB_USER:dt_app}
+    password: ${DT_DB_PASSWORD:DtLocal#App2026}
+    auth: ${DT_DB_AUTH:sql}
+    azure-client-id: ${AZURE_CLIENT_ID:}
+    encrypt: ${DT_DB_ENCRYPT:true}
+    trust-server-certificate: ${DT_DB_TRUST_SERVER_CERTIFICATE:true}
+    max-pool-size: ${DT_DB_POOL_SIZE:10}
+  auth:
+    mode: ${AUTH_MODE:dev}
+    dev-secret: ${JWT_DEV_SECRET:local-dev-only-change-me-32-bytes-min!!}
+    dev-token-ttl: ${JWT_DEV_TTL:PT8H}
+    entra-tenant-id: ${ENTRA_TENANT_ID:}
+    entra-api-audience: ${ENTRA_API_AUDIENCE:}
+    cors-origins: ${DT_CORS_ORIGINS:http://localhost:4200}
+  seed:
+    enabled: ${DT_SEED_ENABLED:}
+    adjust: ${DT_SEED_ADJUST:true}
+  catalogue:
+    catalog-source: ${CATALOG_SOURCE:seed}
+    search-mode: ${SEARCH_MODE:sql}
+    purview-endpoint: ${PURVIEW_ENDPOINT:}
+    search-endpoint: ${SEARCH_ENDPOINT:}
+    search-index: ${SEARCH_INDEX:datasets}
+  integration:
+    events-mode: ${EVENTS_MODE:log}
+    mode: ${INTEGRATION_MODE:log}
+    eventgrid-endpoint: ${EVENTGRID_ENDPOINT:}
+    servicenow-url: ${SERVICENOW_URL:}
+    servicenow-user: ${SERVICENOW_USER:}
+    servicenow-password: ${SERVICENOW_PASSWORD:}
+    teams-webhook-url: ${TEAMS_WEBHOOK_URL:}
+    portal-url: ${DT_PORTAL_URL:http://localhost:4200}
+  quality:
+    weights:
+      COMPLETENESS: ${DT_WEIGHT_COMPLETENESS:25}
+      ACCURACY: ${DT_WEIGHT_ACCURACY:30}
+      TIMELINESS: ${DT_WEIGHT_TIMELINESS:20}
+      UNIQUENESS: ${DT_WEIGHT_UNIQUENESS:15}
+      VALIDITY: ${DT_WEIGHT_VALIDITY:10}
+
+logging:
+  level:
+    root: INFO
+    com.datatrust: INFO

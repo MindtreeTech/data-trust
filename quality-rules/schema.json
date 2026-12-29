@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://datatrust.example/schemas/quality-rules.json",
+  "title": "DataTrust quality rules (one file per dataset)",
+  "description": "Rules as code, reviewed in Git. See quality-rules/README.md and docs/CONTRACT.md section 7.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dataset", "source", "owner_review", "rules"],
+  "properties": {
+    "dataset": {
+      "description": "Qualified name of the catalogue dataset (dt.dataset_profile.qualified_name).",
+      "type": "string",
+      "pattern": "^(bronze|silver|gold|report|source)\\.[a-z0-9_]+$"
+    },
+    "description": { "type": "string" },
+    "source": {
+      "description": "Where the engine reads the data from.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "database", "table"],
+          "properties": {
+            "type": { "const": "sql" },
+            "database": { "enum": ["estate"] },
+            "table": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+            "uc_table": {
+              "description": "Databricks mode: Unity Catalog table to read instead (catalog.schema.table). Default <ESTATE_CATALOG>.<table>.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "path"],
+          "properties": {
+            "type": { "const": "file" },
+            "path": { "type": "string", "pattern": "^[a-zA-Z0-9_./-]+\\.(csv|parquet)$", "not": { "pattern": "\\.\\." } },
+            "format": { "enum": ["csv", "parquet"] }
+          }
+        }
+      ]
+    },
+    "owner_review": {
+      "description": "Login of the data owner who reviewed the file (sent as reviewedBy).",
+      "type": "string",
+      "minLength": 1
+    },
+    "mask_columns": {
+      "description": "Columns replaced by *** in failure samples (personal or sensitive values).",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "hash_columns": {
+      "description": "Columns replaced by a SHA-256 prefix in failure samples (joinable, not readable).",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name", "dimension", "severity", "expectation", "kwargs"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z]+\\.[a-z0-9_]+\\.[a-z0-9_]+$" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "description": { "type": "string" },
+        "dimension": { "enum": ["COMPLETENESS", "ACCURACY", "TIMELINESS", "UNIQUENESS", "VALIDITY"] },
+        "severity": { "enum": ["CRITICAL", "MEDIUM", "LOW"] },
+        "blocks_publication": { "type": "boolean" },
+        "expectation": {
+          "enum": [
+            "expect_column_values_to_not_be_null",
+            "expect_column_values_to_be_unique",
+            "expect_compound_columns_to_be_unique",
+            "expect_column_values_to_be_in_set",
+            "expect_column_values_to_be_between",
+            "expect_column_values_to_match_regex",
+            "expect_column_value_lengths_to_be_between",
+            "expect_column_pair_values_a_to_be_greater_than_b",
+            "expect_table_row_count_to_be_between",
+            "reconcile_sum",
+            "freshness_within_hours",
+            "row_count_matches_source"
+          ]
+        },
+        "kwargs": { "type": "object" },
+        "tests": {
+          "description": "Rule test data (design section 12, 'Quality rule' tests): the rule must pass on valid and fail on invalid.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["valid", "invalid"],
+          "properties": {
+            "valid": { "$ref": "#/$defs/fixture" },
+            "invalid": { "$ref": "#/$defs/fixture" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "description": "Critical rules must say explicitly whether a failure blocks publication to Gold.",
+          "if": { "properties": { "severity": { "const": "CRITICAL" } } },
+          "then": { "required": ["blocks_publication"] }
+        },
+        {
+          "description": "Only critical rules may block publication.",
+          "if": { "properties": { "blocks_publication": { "const": true } }, "required": ["blocks_publication"] },
+          "then": { "properties": { "severity": { "const": "CRITICAL" } } }
+        },
+        {
+          "if": { "properties": { "expectation": { "const": "reconcile_sum" } } },
+          "then": { "properties": { "kwargs": { "required": ["column", "reference_table", "reference_column", "tolerance_pct"] } } }
+        },
+        {
+          "if": { "properties": { "expectation": { "const": "freshness_within_hours" } } },
+          "then": { "properties": { "kwargs": { "required": ["column", "max_hours"] } } }
+        },
+        {
+          "if": { "properties": { "expectation": { "const": "row_count_matches_source" } } },
+          "then": { "properties": { "kwargs": { "required": ["source_table"] } } }
+        },
+        {
+          "if": { "properties": { "expectation": { "pattern": "^expect_column_(values|value_lengths)_" } } },
+          "then": { "properties": { "kwargs": { "required": ["column"] } } }
+        }
+      ]
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": {
+        "rows": { "type": "array", "items": { "type": "object" } },
+        "repeat": { "description": "Repeat the rows this many times (for row-count rules).", "type": "integer", "minimum": 1 },
+        "reference": {
+          "description": "Rows of the reference / source table for reconcile_sum and row_count_matches_source.",
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      }
+    }
+  }
+}

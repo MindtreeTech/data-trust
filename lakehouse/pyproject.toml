@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "datatrust-lakehouse"
+version = "0.1.0"
+description = "DataTrust metadata lakehouse: Bronze -> Silver -> Gold Delta jobs, reporting model and platform self-checks"
+requires-python = ">=3.12"
+readme = "README.md"
+# pyspark and delta-spark are provided by the Databricks Runtime and by the local Docker image
+# (requirements.txt), so they are not wheel dependencies.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pyspark==4.0.1", "delta-spark==4.0.1", "pytest==9.2.0"]
+
+[project.scripts]
+dt-lakehouse = "datatrust_lakehouse.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["datatrust_lakehouse*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,7 @@
+{
+  "authMode": "dev",
+  "entraClientId": "",
+  "entraTenantId": "",
+  "apiScope": "",
+  "apiBase": "/api"
+}

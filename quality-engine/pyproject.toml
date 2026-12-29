@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "datatrust-quality"
+version = "0.1.0"
+description = "DataTrust quality engine: runs rules-as-code with Great Expectations, posts results, writes Bronze"
+requires-python = ">=3.12"
+readme = "README.md"
+# Exact pins: verified together on Python 3.12 (pip install -e .[dev], pytest green).
+# pandas/numpy/pyarrow are pinned only in the `local` extra (Docker, dev): on Databricks the runtime's own versions
+# are kept (pyspark comes from the runtime too). pymssql is only needed for local SQL Server sources.
+dependencies = [
+    "great_expectations==1.25.0",
+    "SQLAlchemy==2.1.10",
+    "PyYAML==6.0.5",
+    "jsonschema==4.26.0",
+    "requests==2.34.2",
+    "azure-identity==1.27.1",
+]
+
+[project.optional-dependencies]
+local = ["pymssql==2.5.0", "pandas==3.1.2", "numpy==2.5.5", "pyarrow==27.0.0"]
+dev = ["pymssql==2.5.0", "pandas==3.1.2", "numpy==2.5.5", "pyarrow==27.0.0", "pytest==9.2.0", "responses==0.26.3"]
+
+[project.scripts]
+dt-quality = "datatrust_quality.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["datatrust_quality*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]

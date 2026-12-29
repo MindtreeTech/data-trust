@@ -1,0 +1,56 @@
+<div class="dt-toolbar dt-q-toolbar">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="dt-domain-select">
+    <mat-label>Domain</mat-label>
+    <mat-select [value]="code()" (selectionChange)="selectDomain($event.value)">
+      @for (d of domains.value(); track d.code) {
+        <mat-option [value]="d.code">{{ d.name }}</mat-option>
+      } @empty {
+        <mat-option [value]="code()">{{ domainName() }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+</div>
+
+@if (scorecard.error()) {
+  <div class="dt-card"><dt-state kind="error" [message]="errorText()" (retry)="scorecard.reload()" /></div>
+} @else {
+  <div class="dt-stack">
+    <section class="dt-kpis" aria-label="Domain summary">
+      @for (t of tiles(); track t.label) {
+        <dt-kpi [label]="t.label" [value]="t.value" [sub]="t.sub" [tone]="t.tone" [loading]="scorecard.isLoading() && !s()" />
+      }
+    </section>
+
+    <div class="dt-split">
+      <section class="dt-card" aria-labelledby="trend-title">
+        <div class="dt-card__header"><h2 class="dt-card__title" id="trend-title">Score trend</h2></div>
+        <div class="dt-card__body"><dt-score-trend [points]="s()?.trend ?? []" /></div>
+      </section>
+      <section class="dt-card" aria-labelledby="dims-title">
+        <div class="dt-card__header"><h2 class="dt-card__title" id="dims-title">Score by dimension</h2></div>
+        <div class="dt-card__body"><dt-dimension-bars [dimensions]="s()?.dimensions ?? []" /></div>
+      </section>
+    </div>
+
+    <section class="dt-card" aria-labelledby="failing-title">
+      <div class="dt-card__header"><h2 class="dt-card__title" id="failing-title">Failing checks</h2></div>
+      <div class="dt-card__body">
+        @if (!s()) {
+          <dt-state kind="loading" />
+        } @else {
+          <ag-grid-angular
+            class="dt-grid"
+            [theme]="theme"
+            [rowData]="s()!.failingChecks"
+            [columnDefs]="columns"
+            [defaultColDef]="defaultColDef"
+            [gridOptions]="gridOptions"
+            [getRowId]="rowId"
+            (rowClicked)="openCheck($event)"
+            (cellKeyDown)="keyOpen($event)"
+          />
+        }
+      </div>
+    </section>
+  </div>
+}

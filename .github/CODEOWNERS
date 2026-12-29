@@ -1,0 +1,22 @@
+# CODEOWNERS for DataTrust.
+#
+# PLACEHOLDERS: every "@your-org/..." team below is an example name. Replace each one with a real GitHub team in
+# your organisation (Settings -> Teams) before enabling "Require review from Code Owners" in branch protection.
+# Rules as code (design section 4): each quality-rules/<domain>/ folder is reviewed by that domain's data owners,
+# plus the data office stewards. Later lines take precedence over earlier ones.
+
+# Default
+*                               @your-org/datatrust-developers
+
+# Platform, pipelines and security-sensitive configuration
+/infra/                         @your-org/datatrust-platform
+/.github/                       @your-org/datatrust-platform
+/databricks/                    @your-org/datatrust-platform @your-org/data-engineering
+
+# Quality rules: schema owned by the data office, each domain folder by its owners
+/quality-rules/                 @your-org/data-office-stewards
+/quality-rules/schema.json      @your-org/data-office-stewards @your-org/datatrust-developers
+/quality-rules/fin/             @your-org/finance-data-owners @your-org/data-office-stewards
+/quality-rules/proc/            @your-org/procurement-data-owners @your-org/data-office-stewards
+/quality-rules/cust/            @your-org/customer-data-owners @your-org/data-office-stewards
+/quality-rules/ppl/             @your-org/people-data-owners @your-org/data-office-stewards

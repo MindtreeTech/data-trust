@@ -1,0 +1,57 @@
+# silver.sap_invoice_line: SAP invoice lines (BKPF/BSEG) standardised by Data Engineering.
+dataset: silver.sap_invoice_line
+description: SAP invoice lines landed hourly from SAP S/4 (BKPF, BSEG).
+source: { type: sql, database: estate, table: fin.sap_invoice_line }
+owner_review: d.engineer
+rules:
+  - key: fin.sap_invoice_line.late_data_2h
+    name: Late data under 2 hours
+    description: The latest SAP batch must land within 2 hours.
+    dimension: TIMELINESS
+    severity: CRITICAL
+    blocks_publication: false
+    expectation: freshness_within_hours
+    kwargs: { column: loaded_at, max_hours: 2 }
+    tests:
+      valid:   { rows: [ { loaded_at: now-5h }, { loaded_at: now-1h10m } ] }
+      invalid: { rows: [ { loaded_at: now-5h }, { loaded_at: now-3h12m } ] }
+
+  - key: fin.sap_invoice_line.vendor_id_not_null
+    name: Vendor is filled
+    dimension: COMPLETENESS
+    severity: MEDIUM
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: vendor_id }
+    tests:
+      valid:   { rows: [ { vendor_id: V10001 } ] }
+      invalid: { rows: [ { vendor_id: V10001 }, { vendor_id: null } ] }
+
+  - key: fin.sap_invoice_line.invoice_line_unique
+    name: Invoice and line number are unique
+    dimension: UNIQUENESS
+    severity: MEDIUM
+    expectation: expect_compound_columns_to_be_unique
+    kwargs: { column_list: [invoice_id, line_no] }
+    tests:
+      valid:   { rows: [ { invoice_id: INV-1, line_no: 1 }, { invoice_id: INV-1, line_no: 2 } ] }
+      invalid: { rows: [ { invoice_id: INV-1, line_no: 1 }, { invoice_id: INV-1, line_no: 1 } ] }
+
+  - key: fin.sap_invoice_line.tax_below_amount
+    name: Tax is less than the line amount
+    dimension: VALIDITY
+    severity: MEDIUM
+    expectation: expect_column_pair_values_a_to_be_greater_than_b
+    kwargs: { column_A: amount, column_B: tax_amount }
+    tests:
+      valid:   { rows: [ { amount: 110.0, tax_amount: 10.0 } ] }
+      invalid: { rows: [ { amount: 110.0, tax_amount: 10.0 }, { amount: 5.0, tax_amount: 50.0 } ] }
+
+  - key: fin.sap_invoice_line.currency_valid
+    name: Currency code is AUD
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: currency_code, value_set: [AUD] }
+    tests:
+      valid:   { rows: [ { currency_code: AUD } ] }
+      invalid: { rows: [ { currency_code: AUD }, { currency_code: USD } ] }

@@ -1,0 +1,209 @@
+# DataTrust Databricks Asset Bundle (docs/CONTRACT.md section 9).
+#
+#   cd databricks && databricks bundle deploy -t <env> \
+#       --var catalog=dt_<env> --var api_url=https://... --var api_audience=api://datatrust-<env> \
+#       --var lake_root=abfss://lake@<storage>.dfs.core.windows.net --var key_vault_scope=datatrust-kv
+#
+# Deployed by .github/workflows/deploy-apps.yml; env-power pauses/unpauses the jobs by name
+# (datatrust-quality-<env>, datatrust-lakehouse-<env>).
+#
+# Auth: no secrets. The jobs use the Unity Catalog service credentials (managed identities) dt-<env>-quality and
+# dt-<env>-lakehouse created by infra/ (dbutils.credentials.getServiceCredentialsProvider). The Entra app role
+# Pipeline is assigned to them; dt-<env>-lakehouse is also the read-only Azure SQL user for the portal snapshot.
+bundle:
+  name: datatrust
+
+variables:
+  catalog:
+    description: Unity Catalog catalog (dt_<env>) for the lakehouse schemas bronze/silver/gold and the monitored estate tables
+    default: dt_dev
+  api_url:
+    description: DataTrust API base URL (without /api/v1)
+  api_audience:
+    description: Entra application ID URI of the DataTrust API, e.g. api://datatrust-dev
+  lake_root:
+    description: Lake root, abfss://lake@<storage>.dfs.core.windows.net
+  key_vault_scope:
+    description: Key Vault-backed secret scope; holds sql-server-fqdn (not a credential)
+    default: datatrust-kv
+
+# The reviewed rules are synced next to the bundle; the engine reads them from the workspace.
+sync:
+  paths:
+    - .
+    - ../quality-rules
+
+artifacts:
+  quality_engine:
+    type: whl
+    path: ../quality-engine
+    build: python -m pip wheel --no-deps -w dist .
+  lakehouse:
+    type: whl
+    path: ../lakehouse
+    build: python -m pip wheel --no-deps -w dist .
+
+resources:
+  jobs:
+    quality:
+      name: datatrust-quality-${bundle.target}
+      description: Runs the DataTrust quality rules (Great Expectations on Spark + custom checks), posts results to the API, writes Bronze, then triggers the lakehouse job.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 * * * ?"          # hourly; pipelines can also start it after each load
+        timezone_id: Australia/Sydney
+        pause_status: UNPAUSED
+      tags:
+        app: datatrust
+        component: quality-engine
+      job_clusters:
+        - job_cluster_key: quality
+          new_cluster:
+            spark_version: 17.3.x-scala2.13            # Databricks Runtime 17.3 LTS (Spark 4.0, Python 3.12)
+            node_type_id: Standard_D4ds_v5
+            num_workers: 1
+            data_security_mode: SINGLE_USER            # dedicated access mode: UC service credentials + JDBC
+            runtime_engine: STANDARD
+            spark_conf:
+              spark.sql.session.timeZone: UTC
+            custom_tags:
+              app: datatrust
+            spark_env_vars:
+              PYSPARK_PYTHON: /databricks/python3/bin/python3
+              GX_ANALYTICS_ENABLED: "False"
+              ENGINE_MODE: databricks
+              ENGINE_AUTH: service-credential
+              SERVICE_CREDENTIAL: dt-${bundle.target}-quality
+              DT_API_URL: ${var.api_url}
+              ENTRA_API_AUDIENCE: ${var.api_audience}
+              LAKE_ROOT: ${var.lake_root}
+              ESTATE_CATALOG: ${var.catalog}
+              ESTATE_FILES: ${var.lake_root}/estate
+              RULES_DIR: ${workspace.file_path}/quality-rules
+      tasks:
+        - task_key: run_checks
+          job_cluster_key: quality
+          python_wheel_task:
+            package_name: datatrust_quality
+            entry_point: dt-quality
+            parameters: ["run", "--once"]
+          libraries:
+            - whl: ../quality-engine/dist/*.whl
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          timeout_seconds: 3000
+        - task_key: trigger_lakehouse
+          depends_on:
+            - task_key: run_checks
+          run_if: ALL_DONE                             # results are in Bronze even when some checks errored
+          run_job_task:
+            job_id: ${resources.jobs.lakehouse.id}
+
+    lakehouse:
+      name: datatrust-lakehouse-${bundle.target}
+      description: Bronze -> Silver -> Gold Delta jobs, reporting model and platform self-checks.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true                                  # hourly triggers queue behind a running daily run
+      schedule:
+        quartz_cron_expression: "0 30 2 * * ?"         # daily 02:30; the scheduled run also applies retention
+        timezone_id: Australia/Sydney
+        pause_status: UNPAUSED
+      tags:
+        app: datatrust
+        component: lakehouse
+      job_clusters:
+        - job_cluster_key: lakehouse
+          new_cluster:
+            spark_version: 17.3.x-scala2.13
+            node_type_id: Standard_D4ds_v5
+            num_workers: 1
+            data_security_mode: SINGLE_USER
+            runtime_engine: STANDARD
+            spark_conf:
+              spark.sql.session.timeZone: UTC
+              spark.databricks.delta.optimizeWrite.enabled: "true"
+              spark.databricks.delta.autoCompact.enabled: "true"
+            custom_tags:
+              app: datatrust
+            spark_env_vars:
+              PYSPARK_PYTHON: /databricks/python3/bin/python3
+              LAKEHOUSE_MODE: databricks
+              LAKEHOUSE_CATALOG: ${var.catalog}
+              LAKE_ROOT: ${var.lake_root}
+              DT_DB_AUTH: service-credential
+              SERVICE_CREDENTIAL: dt-${bundle.target}-lakehouse
+              DT_DB_HOST: "{{secrets/${var.key_vault_scope}/sql-server-fqdn}}"
+              DT_DB_PORT: "1433"
+              DT_DB_NAME: DataTrust
+              DT_DB_ENCRYPT: "true"
+      tasks:
+        - task_key: run_lakehouse
+          job_cluster_key: lakehouse
+          python_wheel_task:
+            package_name: datatrust_lakehouse
+            entry_point: dt-lakehouse
+            parameters: ["run", "--once", "--trigger", "{{job.trigger.type}}"]
+          libraries:
+            - whl: ../lakehouse/dist/*.whl
+          max_retries: 1
+          min_retry_interval_millis: 300000
+          timeout_seconds: 5400
+
+targets:
+  # dev: small and cheap - single-node job clusters (driver only).
+  dev:
+    default: true
+    mode: production                                   # predictable job names (env-power finds them by name)
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    resources:
+      jobs:
+        quality:
+          job_clusters:
+            - job_cluster_key: quality
+              new_cluster:
+                node_type_id: Standard_D4ds_v5
+                num_workers: 0
+                spark_conf:
+                  spark.master: "local[*, 4]"
+                  spark.databricks.cluster.profile: singleNode
+                custom_tags:
+                  ResourceClass: SingleNode
+        lakehouse:
+          job_clusters:
+            - job_cluster_key: lakehouse
+              new_cluster:
+                node_type_id: Standard_D4ds_v5
+                num_workers: 0
+                spark_conf:
+                  spark.master: "local[*, 4]"
+                  spark.databricks.cluster.profile: singleNode
+                custom_tags:
+                  ResourceClass: SingleNode
+
+  test:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: dt_test
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: dt_prod
+    resources:
+      jobs:
+        quality:
+          job_clusters:
+            - job_cluster_key: quality
+              new_cluster:
+                num_workers: 2
+        lakehouse:
+          job_clusters:
+            - job_cluster_key: lakehouse
+              new_cluster:
+                num_workers: 2

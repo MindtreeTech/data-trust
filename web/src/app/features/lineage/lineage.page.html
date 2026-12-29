@@ -1,0 +1,115 @@
+@if (lineage.error()) {
+  <div class="dt-card"><dt-state kind="error" [message]="errorText(lineage)" (retry)="lineage.reload()" /></div>
+} @else if (!l()) {
+  <div class="dt-card"><dt-state kind="loading" /></div>
+} @else {
+  <div class="dt-stack">
+    <div class="dt-split dt-split--wide-left">
+      <section class="dt-card" aria-labelledby="graph-title">
+        <div class="dt-card__header"><h2 class="dt-card__title" id="graph-title">Upstream and downstream</h2></div>
+        <div class="dt-card__body">
+          <dt-lineage-graph [lineage]="l()!" [selectedId]="selectedId()" (selectNode)="select($event)" />
+        </div>
+      </section>
+
+      <section class="dt-card" aria-labelledby="sel-title" aria-live="polite">
+        <div class="dt-card__header"><h2 class="dt-card__title" id="sel-title">Selected dataset</h2></div>
+        <div class="dt-card__body">
+          @if (selected(); as n) {
+            @if (n.datasetId) {
+              @if (sd(); as d) {
+                <p class="dt-muted"><strong>{{ d.qualifiedName }}</strong></p>
+                <dl class="dt-kv">
+                  <dt>Owner</dt><dd>{{ d.owner }}</dd>
+                  <dt>Status</dt><dd><dt-pill [status]="d.certification" /></dd>
+                  <dt>Quality</dt><dd><dt-score [score]="d.qualityScore" /></dd>
+                  <dt>Last load</dt><dd>{{ d.lastLoadAt | dtRelative }}</dd>
+                  <dt>Row count</dt><dd class="dt-num">{{ d.rowCount | dtNumber: 'compact' }}</dd>
+                  <dt>Sensitive fields</dt><dd>{{ d.sensitiveFields.length ? d.sensitiveFields.join(', ') : 'None' }}</dd>
+                </dl>
+                <div class="dt-sel-actions">
+                  <button mat-flat-button type="button" (click)="requestAccess()">Request access</button>
+                  <button mat-stroked-button type="button" (click)="reportIssue()">Report issue</button>
+                  <a mat-button [routerLink]="['/datasets', d.id]">Details</a>
+                  @if (n.id !== l()!.focus) {
+                    <a mat-button [routerLink]="['/lineage', d.qualifiedName]">Show its lineage</a>
+                  }
+                </div>
+              } @else if (selectedDataset.error()) {
+                <dt-state kind="error" [message]="errorText(selectedDataset)" (retry)="selectedDataset.reload()" />
+              } @else {
+                <dt-state kind="loading" />
+              }
+            } @else {
+              <p><strong>{{ n.name }}</strong></p>
+              <dl class="dt-kv">
+                <dt>Type</dt><dd>{{ typeLabel(n) }}</dd>
+                <dt>Detail</dt><dd>{{ n.subtitle }}</dd>
+              </dl>
+              <p class="dt-muted">This {{ n.type }} is not a catalogued dataset.</p>
+            }
+          }
+        </div>
+      </section>
+    </div>
+
+    <section class="dt-card" aria-labelledby="table-title">
+      <div class="dt-card__header"><h2 class="dt-card__title" id="table-title">Lineage as a table</h2></div>
+      <div class="dt-card__body dt-table-scroll">
+        <table class="dt-table">
+          <caption class="dt-visually-hidden">Each node with what feeds it (upstream) and what it feeds (downstream). Use Select to show a node in the Selected dataset card.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Node</th><th scope="col">Type</th><th scope="col">Upstream</th><th scope="col">Downstream</th><th scope="col"><span class="dt-visually-hidden">Action</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of tableRows(); track r.node.id) {
+              <tr [class.dt-row--selected]="r.node.id === selectedId()">
+                <th scope="row">{{ r.node.name }}@if (r.node.id === l()!.focus) {<span class="dt-muted"> (this dataset)</span>}</th>
+                <td>{{ r.node.subtitle || typeLabel(r.node) }}</td>
+                <td class="dt-neigh">{{ r.upstream || '—' }}</td>
+                <td class="dt-neigh">{{ r.downstream || '—' }}</td>
+                <td>
+                  <button mat-button type="button" (click)="select(r.node.id)" [attr.aria-pressed]="r.node.id === selectedId()" [attr.aria-label]="'Select ' + r.node.name">Select</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="dt-split dt-split--wide-left">
+      <section class="dt-card" aria-labelledby="impact-title">
+        <div class="dt-card__header"><h2 class="dt-card__title" id="impact-title">Impact of a change</h2></div>
+        <div class="dt-card__body dt-table-scroll">
+          <table class="dt-table">
+            <thead>
+              <tr><th scope="col">Downstream asset</th><th scope="col">Type</th><th scope="col">Owner</th><th scope="col">Users, 30 days</th></tr>
+            </thead>
+            <tbody>
+              @for (i of impact.value(); track i.asset) {
+                <tr><td>{{ i.asset }}</td><td>{{ i.type }}</td><td>{{ i.owner }}</td><td class="dt-num">{{ i.users30d | dtNumber }}</td></tr>
+              } @empty {
+                <tr><td colspan="4" class="dt-muted">No downstream assets recorded.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="dt-card" aria-labelledby="changes-title">
+        <div class="dt-card__header"><h2 class="dt-card__title" id="changes-title">Recent changes</h2></div>
+        <div class="dt-card__body">
+          <ul class="dt-changes">
+            @for (c of changes.value(); track c.at + c.summary) {
+              <li>{{ c.summary }}, {{ c.at | dtDate }}</li>
+            } @empty {
+              <li class="dt-muted">No recent changes.</li>
+            }
+          </ul>
+        </div>
+      </section>
+    </div>
+  </div>
+}

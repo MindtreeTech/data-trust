@@ -1,0 +1,69 @@
+# gold.dim_vendor: vendor master (Procurement). Contact emails are personal data and masked in samples.
+dataset: gold.dim_vendor
+description: Conformed vendor master from SAP and Oracle.
+source: { type: sql, database: estate, table: proc.dim_vendor }
+owner_review: p.owner
+mask_columns: [contact_email]
+rules:
+  - key: proc.vendor.tax_id_unique
+    name: Tax ID is unique
+    description: A tax ID (ABN) identifies one vendor; duplicates cause double payments.
+    dimension: UNIQUENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: tax_id }
+    tests:
+      valid:   { rows: [ { vendor_id: V1, tax_id: '51000000001' }, { vendor_id: V2, tax_id: '51000000002' } ] }
+      invalid: { rows: [ { vendor_id: V1, tax_id: '51000000001' }, { vendor_id: V2, tax_id: '51000000001' } ] }
+
+  - key: proc.vendor.vendor_id_unique
+    name: Vendor ID is unique
+    dimension: UNIQUENESS
+    severity: CRITICAL
+    blocks_publication: true
+    expectation: expect_column_values_to_be_unique
+    kwargs: { column: vendor_id }
+    tests:
+      valid:   { rows: [ { vendor_id: V1 }, { vendor_id: V2 } ] }
+      invalid: { rows: [ { vendor_id: V1 }, { vendor_id: V1 } ] }
+
+  - key: proc.vendor.name_filled
+    name: Vendor name is filled
+    dimension: COMPLETENESS
+    severity: MEDIUM
+    expectation: expect_column_values_to_not_be_null
+    kwargs: { column: vendor_name }
+    tests:
+      valid:   { rows: [ { vendor_name: Acme } ] }
+      invalid: { rows: [ { vendor_name: null } ] }
+
+  - key: proc.vendor.country_valid
+    name: Country code is supported
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: country_code, value_set: [AU, NZ, SG, GB, US] }
+    tests:
+      valid:   { rows: [ { country_code: AU }, { country_code: NZ } ] }
+      invalid: { rows: [ { country_code: AU }, { country_code: XX } ] }
+
+  - key: proc.vendor.payment_terms_valid
+    name: Payment terms are standard
+    dimension: VALIDITY
+    severity: LOW
+    expectation: expect_column_values_to_be_in_set
+    kwargs: { column: payment_terms_days, value_set: [7, 14, 30, 45, 60] }
+    tests:
+      valid:   { rows: [ { payment_terms_days: 30 } ] }
+      invalid: { rows: [ { payment_terms_days: 30 }, { payment_terms_days: 90 } ] }
+
+  - key: proc.vendor.loaded_within_6h
+    name: Loaded within 6 hours
+    dimension: TIMELINESS
+    severity: MEDIUM
+    expectation: freshness_within_hours
+    kwargs: { column: loaded_at, max_hours: 6 }
+    tests:
+      valid:   { rows: [ { loaded_at: now-5h } ] }
+      invalid: { rows: [ { loaded_at: now-7h } ] }

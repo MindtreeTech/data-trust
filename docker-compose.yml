@@ -1,0 +1,134 @@
+name: datatrust
+
+# Local DataTrust stack. Azure services are replaced by local stand-ins (docs/CONTRACT.md section 1):
+# Purview -> seeded catalogue, AI Search -> SQL search, Event Grid / ServiceNow / Teams -> log tables,
+# Databricks -> quality-engine + lakehouse containers, monitored estate -> DataTrustEstate database + files.
+#
+#   docker compose up --build        portal at http://localhost:4200, API at http://localhost:8080/swagger-ui.html
+
+x-db-env: &db-env
+  DT_DB_HOST: sqlserver
+  DT_DB_PORT: "1433"
+  DT_DB_NAME: DataTrust
+
+services:
+  # ---------------------------------------------------------------- database
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-DtLocal#Sa2026}
+    ports: ["1433:1433"]
+    volumes: [sqldata:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # Creates the DataTrust database and its logins, then the synthetic monitored estate (DataTrustEstate).
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    depends_on:
+      sqlserver: { condition: service_healthy }
+    environment:
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-DtLocal#Sa2026}
+      DT_DB_PASSWORD: ${DT_DB_PASSWORD:-DtLocal#App2026}
+      DT_LAKE_DB_PASSWORD: ${DT_LAKE_DB_PASSWORD:-DtLocal#Lake2026}
+      DT_ESTATE_PASSWORD: ${DT_ESTATE_PASSWORD:-DtLocal#Scan2026}
+    volumes:
+      - ./backend/db-init:/scripts/10-app:ro
+      - ./estate/sql:/scripts/20-estate:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for f in $$(ls /scripts/*/*.sql | sort); do
+          echo "Applying $$f"
+          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" -C -b -i "$$f" \
+            -v DT_DB_PASSWORD="$$DT_DB_PASSWORD" DT_LAKE_DB_PASSWORD="$$DT_LAKE_DB_PASSWORD" \
+               DT_ESTATE_PASSWORD="$$DT_ESTATE_PASSWORD"
+        done
+        echo "Databases ready"
+    restart: "no"
+
+  # ---------------------------------------------------------------- application
+  backend:
+    build: ./backend
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+    environment:
+      <<: *db-env
+      DT_DB_AUTH: sql
+      DT_DB_USER: dt_app
+      DT_DB_PASSWORD: ${DT_DB_PASSWORD:-DtLocal#App2026}
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      JWT_DEV_SECRET: ${JWT_DEV_SECRET:-local-dev-only-change-me-32-bytes-min!!}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_API_AUDIENCE: ${ENTRA_API_AUDIENCE:-}
+      CATALOG_SOURCE: seed
+      SEARCH_MODE: sql
+      EVENTS_MODE: log
+      INTEGRATION_MODE: log
+      BUSINESS_TZ: ${BUSINESS_TZ:-Australia/Sydney}
+    ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness >/dev/null 2>&1 || curl -fsS http://localhost:8080/actuator/health/readiness >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  web:
+    build: ./web
+    depends_on:
+      backend: { condition: service_healthy }
+    environment:
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      API_SCOPE: ${API_SCOPE:-}
+      API_BASE: /api
+      BACKEND_URL: http://backend:8080
+    ports: ["4200:80"]
+
+  # ---------------------------------------------------------------- data quality and lakehouse
+  quality-engine:
+    build:
+      context: .
+      dockerfile: quality-engine/Dockerfile
+    depends_on:
+      backend: { condition: service_healthy }
+    environment:
+      ENGINE_MODE: local
+      DT_API_URL: http://backend:8080
+      DT_DB_HOST: sqlserver
+      DT_DB_PORT: "1433"
+      DT_ESTATE_DB: DataTrustEstate
+      DT_ESTATE_USER: dt_scanner
+      DT_ESTATE_PASSWORD: ${DT_ESTATE_PASSWORD:-DtLocal#Scan2026}
+      ENGINE_INTERVAL_SECONDS: ${ENGINE_INTERVAL_SECONDS:-300}
+      LAKE_ROOT: /data/lake
+      ESTATE_FILES: /data/estate
+    volumes: [lake:/data/lake, estate:/data/estate]
+
+  lakehouse:
+    build: ./lakehouse
+    depends_on:
+      quality-engine: { condition: service_started }
+    environment:
+      <<: *db-env
+      DT_LAKE_DB_USER: dt_lake
+      DT_LAKE_DB_PASSWORD: ${DT_LAKE_DB_PASSWORD:-DtLocal#Lake2026}
+      LAKEHOUSE_INTERVAL_SECONDS: ${LAKEHOUSE_INTERVAL_SECONDS:-600}
+      LAKE_ROOT: /data/lake
+    volumes: [lake:/data/lake]
+
+volumes:
+  sqldata:
+  lake:
+  estate:

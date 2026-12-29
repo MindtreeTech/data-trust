@@ -1,0 +1,41 @@
+#!/bin/sh
+# Sourced by the nginx image entrypoint (files ending in .envsh are sourced, so exports reach envsubst).
+# 1. Writes the Angular runtime config from env.  2. Derives upstream settings for the nginx template.
+
+json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+
+CONFIG_DIR=/usr/share/nginx/html/assets
+mkdir -p "$CONFIG_DIR"
+cat > "$CONFIG_DIR/config.json" <<JSON
+{
+  "authMode": "$(json_escape "${AUTH_MODE:-dev}")",
+  "entraClientId": "$(json_escape "${ENTRA_CLIENT_ID:-}")",
+  "entraTenantId": "$(json_escape "${ENTRA_TENANT_ID:-}")",
+  "apiScope": "$(json_escape "${API_SCOPE:-}")",
+  "apiBase": "$(json_escape "${API_BASE:-/api}")"
+}
+JSON
+
+# BACKEND_URL → scheme://host[:port] without a trailing slash or path (the request path /api/... is passed unchanged).
+BACKEND_URL="${BACKEND_URL:-http://backend:8080}"
+BACKEND_URL="${BACKEND_URL%/}"
+_rest="${BACKEND_URL#*://}"
+case "$_rest" in
+  */*) echo "15-datatrust: BACKEND_URL must not contain a path; ignoring '/${_rest#*/}'" >&2; _rest="${_rest%%/*}" ;;
+esac
+BACKEND_URL="${BACKEND_URL%%://*}://${_rest}"
+# Host header and TLS SNI name for the upstream (APIM routes on Host; SNI must not include a port).
+BACKEND_HOST="$_rest"
+BACKEND_SNI="${_rest%%:*}"
+
+# DNS resolver for the runtime proxy_pass (Docker: 127.0.0.11; Container Apps: from resolv.conf).
+if [ -z "${NGINX_RESOLVER:-}" ]; then
+  NGINX_RESOLVER="$(awk '/^nameserver/ { ns = ns " " ($2 ~ /:/ ? "[" $2 "]" : $2) } END { print ns }' /etc/resolv.conf)"
+  NGINX_RESOLVER="${NGINX_RESOLVER# }"
+  [ -n "$NGINX_RESOLVER" ] || NGINX_RESOLVER=127.0.0.11
+fi
+
+export BACKEND_URL BACKEND_HOST BACKEND_SNI NGINX_RESOLVER
+# Only substitute our variables so nginx's own $variables stay intact.
+export NGINX_ENVSUBST_FILTER='^(BACKEND_URL|BACKEND_HOST|BACKEND_SNI|NGINX_RESOLVER)$'
+echo "15-datatrust: authMode=${AUTH_MODE:-dev} apiBase=${API_BASE:-/api} upstream=${BACKEND_URL} host=${BACKEND_HOST} resolver=${NGINX_RESOLVER}"

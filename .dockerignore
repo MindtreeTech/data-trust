@@ -1,0 +1,22 @@
+# Root build context is used by quality-engine/Dockerfile (it needs quality-rules/ and quality-engine/).
+**/.git
+**/node_modules
+**/target
+**/.terraform
+**/__pycache__
+**/.pytest_cache
+**/.venv
+**/*.egg-info
+**/dist
+**/build
+**/spark-warehouse
+**/metastore_db
+web/
+backend/
+infra/
+.github/
+docs/
+powerbi/
+lakehouse/jars/
+.env
+*.tfstate*
