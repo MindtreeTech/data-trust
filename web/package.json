@@ -24,7 +24,7 @@
     "@angular/material": "^22.3.2",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
-    "@azure/msal-browser": "^5.31.1",
+    "@azure/msal-browser": "^5.32.0",
     "ag-grid-angular": "^37.0.0",
     "ag-grid-community": "^37.0.0",
     "cytoscape": "^3.35.1",
